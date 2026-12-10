@@ -1,0 +1,229 @@
+<pixel-cloud class="cloud-demo" id="pixel-cloud-demo">
+  <figure>
+    <div class="cloud-stage">
+      <canvas aria-label="俯瞰像素云海与河谷的 WebGL 渲染" role="img" hidden></canvas>
+      <img src="/pixel-cloud/landscape.webp" alt="蓝白色的像素云团投影在绿色河谷和蓝色水面上" width="960" height="540" loading="lazy" />
+    </div>
+    <figcaption class="cloud-status" role="status">滚动到此处加载交互实验。</figcaption>
+  </figure>
+  <fieldset class="cloud-controls" aria-label="像素云渲染参数" disabled>
+    <label class="cloud-zoom">
+      <span id="cloud-zoom-label">视野高度</span>
+      <output for="cloud-zoom">6.62 km</output>
+      <input id="cloud-zoom" name="zoom" type="range" min="-1.5" max="4.5" value="0" step="0.05" aria-labelledby="cloud-zoom-label" aria-valuetext="6.62 km" />
+    </label>
+    <label>
+      <span>渲染模式</span>
+      <select name="mode">
+        <option value="0">有限着色</option>
+        <option value="1">连续着色</option>
+        <option value="2">光照亮度</option>
+        <option value="3">视线不透明度</option>
+      </select>
+    </label>
+    <label>
+      <span>画布像素高度</span>
+      <select name="resolution">
+        <option value="144">144 px</option>
+        <option value="240" selected>240 px</option>
+        <option value="420">420 px</option>
+      </select>
+    </label>
+    <label class="cloud-wind"><input name="wind" type="checkbox" /> 风动</label>
+  </fieldset>
+  <noscript><p>启用 JavaScript 后可以调整渲染参数。</p></noscript>
+</pixel-cloud>
+
+<script>
+  import { sampleCloudTime } from '../lib/cloud-timing';
+  import { baseHalfHeight, createCloudRenderer } from '../lib/pixel-cloud';
+
+  class PixelCloud extends HTMLElement {
+    private cleanup?: () => void;
+
+    connectedCallback() {
+      const canvas = this.querySelector('canvas')!;
+      const poster = this.querySelector('img')!;
+      const status = this.querySelector<HTMLElement>('.cloud-status')!;
+      const controls = this.querySelector('fieldset')!;
+      const zoom = this.querySelector<HTMLInputElement>('[name=zoom]')!;
+      const zoomValue = this.querySelector('output')!;
+      const resolution = this.querySelector<HTMLSelectElement>('[name=resolution]')!;
+      const mode = this.querySelector<HTMLSelectElement>('[name=mode]')!;
+      const wind = this.querySelector<HTMLInputElement>('[name=wind]')!;
+      const events = new AbortController();
+      const { signal } = events;
+      let renderer: Awaited<ReturnType<typeof createCloudRenderer>> = null;
+      let loading = false;
+      let failed = false;
+      let visible = false;
+      let frame = 0;
+      let previousTime: number | undefined;
+      let seconds = 0;
+      let lastSample = -1;
+      let dirty = true;
+
+      const fail = () => {
+        failed = true;
+        renderer?.dispose();
+        renderer = null;
+        controls.disabled = true;
+        canvas.hidden = true;
+        poster.hidden = false;
+        status.textContent = '实时渲染暂不可用，当前显示静态预览。';
+      };
+
+      const queueDraw = () => {
+        if (renderer && visible && !frame && !document.hidden) frame = requestAnimationFrame(draw);
+      };
+      const refresh = () => {
+        dirty = true;
+        queueDraw();
+      };
+
+      const draw = (time: number) => {
+        frame = 0;
+        if (!renderer || !visible || document.hidden) return;
+        const halfHeight = baseHalfHeight * 2 ** -zoom.valueAsNumber;
+        const distance = `${(2 * halfHeight / 1000).toFixed(2)} km`;
+        if (zoomValue.value !== distance) {
+          zoomValue.value = distance;
+          zoom.setAttribute('aria-valuetext', distance);
+        }
+        if (wind.checked && previousTime !== undefined) seconds += Math.min((time - previousTime) / 1000, 0.1);
+        previousTime = wind.checked ? time : undefined;
+        if (wind.checked) queueDraw();
+        const sample = sampleCloudTime(seconds);
+        if (!dirty && sample === lastSample) return;
+        dirty = false;
+        lastSample = sample;
+        try {
+          renderer.draw({ halfHeight, pixelHeight: Number(resolution.value), mode: Number(mode.value), seconds: sample });
+        } catch (error) {
+          console.error('Pixel cloud rendering failed', error);
+          fail();
+          return;
+        }
+      };
+
+      const start = async () => {
+        loading = true;
+        status.textContent = '正在加载河谷和体积云纹理…';
+        try {
+          const ready = await createCloudRenderer(canvas, signal);
+          if (signal.aborted || failed) {
+            ready?.dispose();
+            return;
+          }
+          if (!ready) {
+            fail();
+            return;
+          }
+          renderer = ready;
+          controls.disabled = false;
+          canvas.hidden = false;
+          poster.hidden = true;
+          status.textContent = '';
+          refresh();
+        } catch (error) {
+          if (signal.aborted) return;
+          console.error('Pixel cloud initialization failed', error);
+          fail();
+        } finally {
+          loading = false;
+        }
+      };
+
+      const intersection = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        previousTime = undefined;
+        if (!visible) return;
+        if (!renderer && !loading && !failed) void start();
+        refresh();
+      });
+      intersection.observe(canvas.parentElement!);
+      const resize = new ResizeObserver(refresh);
+      resize.observe(canvas.parentElement!);
+      controls.addEventListener('input', refresh, { signal });
+      document.addEventListener('visibilitychange', () => {
+        previousTime = undefined;
+        refresh();
+      }, { signal });
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        fail();
+      }, { signal });
+      canvas.addEventListener('webglcontextrestored', () => {
+        failed = false;
+        if (visible && !loading) void start();
+      }, { signal });
+
+      this.cleanup = () => {
+        events.abort();
+        intersection.disconnect();
+        resize.disconnect();
+        cancelAnimationFrame(frame);
+        renderer?.dispose();
+      };
+    }
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
+  }
+
+  if (!customElements.get('pixel-cloud')) customElements.define('pixel-cloud', PixelCloud);
+</script>
+
+<style>
+  .cloud-demo {
+    display: block;
+    width: 100%;
+    margin-block: 1.6rem 2.2rem;
+    border: 1px solid var(--line);
+    border-radius: .7rem;
+    background: var(--surface);
+    overflow: hidden;
+    scroll-margin-block: 1rem;
+  }
+
+  .cloud-stage { aspect-ratio: 16 / 9; background: #586d7c; }
+  .cloud-stage canvas, .cloud-stage img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .cloud-stage [hidden] { display: none; }
+  .cloud-status { color: var(--muted); font-size: .88rem; padding: .55rem 1.1rem; }
+  .cloud-status:empty { padding: 0; }
+  .cloud-controls {
+    margin: 0;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    min-width: 0;
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .8rem 1.25rem;
+    font-size: .85rem;
+  }
+  .cloud-controls label { display: grid; gap: .35rem; }
+  .cloud-controls input { accent-color: var(--accent); }
+  .cloud-controls select {
+    width: 100%;
+    min-height: 2.15rem;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    background: #101216;
+    color: inherit;
+    padding-inline: .55rem;
+    font: inherit;
+  }
+  .cloud-controls select:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .cloud-controls .cloud-zoom { grid-template-columns: 1fr auto; flex: 1 0 min(100%, 14rem); }
+  .cloud-zoom input { width: 100%; grid-column: 1 / -1; }
+  .cloud-zoom output { color: var(--accent); font-family: var(--mono); }
+  .cloud-controls .cloud-wind { display: flex; align-self: end; min-height: 2.15rem; align-items: center; white-space: nowrap; }
+  .cloud-demo noscript p { padding: 0 1.1rem .65rem; }
+
+  @media (max-width: 760px) {
+    .cloud-controls { gap: .65rem .85rem; }
+  }
+</style>

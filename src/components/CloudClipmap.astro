@@ -1,0 +1,207 @@
+---
+const levels = [0, 1, 2, 3, 4];
+---
+
+<cloud-clipmap class="clipmap-demo" id="cloud-clipmap-demo">
+  <figure>
+    <div class="clipmap-map" role="img" aria-label="相机焦点周围的五层水平网格，内层单元较细，外层逐级加粗">
+      <div class="clipmap-plot">
+        {[...levels].reverse().map((level) => <div class="clipmap-ring" data-level={level}></div>)}
+        <span class="clipmap-focus"></span>
+      </div>
+    </div>
+    <figcaption>
+      <ul aria-label="各层采样步长" class="clipmap-legend">
+        {levels.map((level) => <li data-key={level}><i></i>L{level} · {2 ** level}×</li>)}
+      </ul>
+      <p class="clipmap-status" role="status">初始状态 · 构建五层网格。</p>
+    </figcaption>
+  </figure>
+  <fieldset class="clipmap-controls" aria-label="Clipmap 示意参数" disabled>
+    <div class="clipmap-axis">
+      <label for="clipmap-x">焦点 X</label><output for="clipmap-x" aria-live="off">0.0</output>
+      <input id="clipmap-x" type="range" min="-48" max="48" step="0.5" value="0" />
+    </div>
+    <div class="clipmap-axis">
+      <label for="clipmap-z">焦点 Z</label><output for="clipmap-z" aria-live="off">0.0</output>
+      <input id="clipmap-z" type="range" min="-48" max="48" step="0.5" value="0" />
+    </div>
+    <div class="clipmap-actions">
+      <label><input name="near" type="checkbox" /> 放大内层</label>
+      <button type="button">触发风动采样</button>
+    </div>
+  </fieldset>
+</cloud-clipmap>
+
+<script>
+  const cellsAcross = 64;
+
+  // Mirrors the signed shifts in LargeWorldCloud.Rebuild, in finest-cell units.
+  // https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L206-L219
+  const ringOrigin = (focus: number, stride: number) =>
+    Math.floor(focus / (stride * 2)) * stride * 2 - cellsAcross * stride / 2;
+
+  class CloudClipmap extends HTMLElement {
+    private listeners?: AbortController;
+
+    connectedCallback() {
+      this.listeners = new AbortController();
+      const { signal } = this.listeners;
+      const rings = [...this.querySelectorAll<HTMLElement>('[data-level]')];
+      const keys = [...this.querySelectorAll<HTMLElement>('[data-key]')];
+      const marker = this.querySelector<HTMLElement>('.clipmap-focus')!;
+      const status = this.querySelector<HTMLElement>('.clipmap-status')!;
+      const x = this.querySelector<HTMLInputElement>('#clipmap-x')!;
+      const z = this.querySelector<HTMLInputElement>('#clipmap-z')!;
+      const xValue = this.querySelector<HTMLOutputElement>('[for=clipmap-x][aria-live]')!;
+      const zValue = this.querySelector<HTMLOutputElement>('[for=clipmap-z][aria-live]')!;
+      const near = this.querySelector<HTMLInputElement>('[name=near]')!;
+      let snapX = Math.floor(x.valueAsNumber);
+      let snapZ = Math.floor(z.valueAsNumber);
+
+      const draw = () => {
+        const span = near.checked ? 340 : 1152;
+        const toScreen = (v: number) => `${50 + v / span * 100}%`;
+        for (const ring of rings) {
+          const level = Number(ring.dataset.level);
+          const stride = 2 ** level;
+          const width = `${cellsAcross * stride / span * 100}%`;
+          ring.style.left = toScreen(ringOrigin(snapX, stride));
+          ring.style.top = toScreen(ringOrigin(snapZ, stride));
+          ring.style.width = width;
+          ring.style.height = width;
+          ring.hidden = near.checked && level > 2;
+        }
+        marker.style.left = toScreen(x.valueAsNumber);
+        marker.style.top = toScreen(z.valueAsNumber);
+        xValue.value = x.valueAsNumber.toFixed(1);
+        zValue.value = z.valueAsNumber.toFixed(1);
+      };
+
+      const move = () => {
+        const nextX = Math.floor(x.valueAsNumber);
+        const nextZ = Math.floor(z.valueAsNumber);
+        const shifted: string[] = [];
+        for (const key of keys) {
+          const level = Number(key.dataset.key);
+          const stride = 2 ** level;
+          const changed = ringOrigin(snapX, stride) !== ringOrigin(nextX, stride)
+            || ringOrigin(snapZ, stride) !== ringOrigin(nextZ, stride);
+          key.classList.toggle('is-shifted', changed);
+          if (changed) shifted.push(`L${level}`);
+        }
+        if (nextX === snapX && nextZ === snapZ) {
+          status.textContent = '焦点仍在同一采样格 · 继续绘制上一批三角形。';
+        } else {
+          status.textContent = shifted.length
+            ? `原点移动 ${shifted.join('、')} · GPU 重新分类并提取当前环带。`
+            : '焦点跨过采样格，环带原点相同 · GPU 重新分类并提取当前环带。';
+        }
+        snapX = nextX;
+        snapZ = nextZ;
+        draw();
+      };
+
+      x.addEventListener('input', move, { signal });
+      z.addEventListener('input', move, { signal });
+      near.addEventListener('change', draw, { signal });
+      this.querySelector('button')!.addEventListener('click', () => {
+        for (const key of keys) key.classList.remove('is-shifted');
+        status.textContent = '风动采样更新 · 环带原点不动，GPU 使用新的密度场重建。';
+      }, { signal });
+      draw();
+      this.querySelector('fieldset')!.disabled = false;
+    }
+
+    disconnectedCallback() {
+      this.listeners?.abort();
+    }
+  }
+
+  if (!customElements.get('cloud-clipmap')) customElements.define('cloud-clipmap', CloudClipmap);
+</script>
+
+<style>
+  .clipmap-demo {
+    display: block;
+    width: 100%;
+    margin-block: 1.6rem 2.2rem;
+    border: 1px solid var(--line);
+    border-radius: .7rem;
+    background: var(--surface);
+    overflow: hidden;
+    scroll-margin-block: 1rem;
+  }
+  .clipmap-map {
+    display: grid;
+    place-items: center;
+    background: #121922;
+    padding: 1.2rem;
+  }
+  .clipmap-plot { position: relative; overflow: hidden; width: min(100%, 25rem); aspect-ratio: 1; }
+  .clipmap-ring {
+    position: absolute;
+    border: 1px solid var(--ring-color);
+    background-color: var(--ring-fill);
+    background-image:
+      linear-gradient(90deg, var(--ring-line) 1px, transparent 1px),
+      linear-gradient(var(--ring-line) 1px, transparent 1px);
+    background-size: 6.25% 6.25%;
+  }
+  .clipmap-ring[hidden] { display: none; }
+  [data-level="0"], [data-key="0"] { --ring-color: #ffe4a1; --ring-fill: #514331; --ring-line: #ffde9e32; }
+  [data-level="1"], [data-key="1"] { --ring-color: #f2a16e; --ring-fill: #51362f; --ring-line: #ffbb8b2c; }
+  [data-level="2"], [data-key="2"] { --ring-color: #a6d2b1; --ring-fill: #344642; --ring-line: #b3dac92c; }
+  [data-level="3"], [data-key="3"] { --ring-color: #8ebdd5; --ring-fill: #293c4c; --ring-line: #aed6ed30; }
+  [data-level="4"], [data-key="4"] { --ring-color: #9aabd8; --ring-fill: #252f48; --ring-line: #aebce52c; }
+  .clipmap-focus {
+    position: absolute;
+    width: .55rem;
+    height: .55rem;
+    transform: translate(-50%, -50%);
+    border: 1px solid #121922;
+    border-radius: 50%;
+    background: #fff;
+  }
+  figcaption, .clipmap-controls { border-block-start: 1px solid var(--line); padding: .8rem 1rem; }
+  .clipmap-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .6rem;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    font: .8rem/1.6 var(--mono);
+  }
+  .clipmap-legend li { display: flex; align-items: center; gap: .35rem; padding-inline: .25rem; border-radius: .2rem; }
+  .clipmap-legend i { width: .5rem; height: .5rem; background: var(--ring-color); border-radius: .1rem; }
+  .clipmap-legend .is-shifted { background: var(--ring-fill); color: var(--ring-color); outline: 1px solid var(--ring-color); }
+  .clipmap-status { margin-block-start: .45rem; color: var(--muted); font-size: .88rem; }
+  .clipmap-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem 1rem;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    min-width: 0;
+    margin: 0;
+    font-size: .85rem;
+  }
+  .clipmap-axis { display: grid; grid-template-columns: 1fr auto; flex: 1 0 min(100%, 8rem); gap: .15rem; }
+  .clipmap-axis input { grid-column: 1 / -1; width: 100%; margin-inline: 0; }
+  .clipmap-axis output { color: var(--accent); font-family: var(--mono); }
+  .clipmap-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+  .clipmap-controls input { accent-color: var(--accent); }
+  .clipmap-actions button {
+    min-height: 2rem;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    padding-inline: .55rem;
+    background: #101216;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .clipmap-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+</style>

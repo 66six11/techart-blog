@@ -1,12 +1,11 @@
 ---
 import Base from '../layouts/Base.astro';
 import PostList from '../components/PostList.astro';
-import WaveField from '../components/WaveField.astro';
 import { getPosts, postUrl } from '../lib/posts';
 
 const posts = await getPosts();
 const articles = posts.filter(({ data }) => data.category === '文章').slice(0, 3);
-const experiment = posts.find(({ data }) => data.category === '实验');
+const experiment = posts.find(({ data }) => data.hasDemo);
 ---
 
 <Base>
@@ -19,10 +18,12 @@ const experiment = posts.find(({ data }) => data.category === '实验');
     </div>
     {experiment && (
       <figure class="hero-figure">
-        <WaveField />
+        <a class="hero-image" href={`${postUrl(experiment.id)}#pixel-cloud-demo`} aria-label="查看像素云海实验">
+          <img src="/pixel-cloud/landscape.webp" alt="像素云海覆盖着蜿蜒的河谷" width="960" height="540" fetchpriority="high" />
+        </a>
         <figcaption>
-          <span>程序化波面</span>
-          <a href={postUrl(experiment.id)}>打开实验 <span aria-hidden="true">↗</span></a>
+          <span>超广度像素云</span>
+          <a href={`${postUrl(experiment.id)}#pixel-cloud-demo`}>打开实验 <span aria-hidden="true">↗</span></a>
         </figcaption>
       </figure>
     )}

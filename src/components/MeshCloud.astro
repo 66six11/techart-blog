@@ -1,0 +1,236 @@
+<mesh-cloud id="mesh-cloud-demo" class="mesh-demo">
+  <figure>
+    <div class="mesh-stage">
+      <img src="/mesh-cloud/preview.webp" alt="等距视角下，由分档着色的网格组成的小片云层" width="752" height="423" loading="lazy" />
+      <canvas role="img" aria-label="WebGL 实时渲染的网格云" hidden></canvas>
+    </div>
+    <figcaption class="mesh-status" role="status">滚动到此处加载网格云实验。</figcaption>
+  </figure>
+  <fieldset class="mesh-controls" aria-label="网格云采样参数" disabled>
+    <div class="mesh-phase">
+      <label for="mesh-phase">采样时刻</label>
+      <output for="mesh-phase" aria-live="off">0.00 s</output>
+      <input id="mesh-phase" name="phase" type="range" min="0" max="12" step="0.01" value="0" aria-valuetext="0.00 秒" />
+    </div>
+    <label class="mesh-select">
+      提取算法
+      <select name="method">
+        <option value="mc" selected>MC · 立方体</option>
+        <option value="mt">MT · 四面体</option>
+      </select>
+    </label>
+    <label class="mesh-select">
+      网格步长
+      <select name="spacing">
+        <option value="1" selected>1 · 参考采样</option>
+        <option value="2">2 · 较粗</option>
+        <option value="4">4 · 粗网格</option>
+      </select>
+    </label>
+    <div class="mesh-options">
+      <label><input name="wireframe" type="checkbox" /> 线框</label>
+      <label><input name="play" type="checkbox" /> 播放</label>
+      <span class="mesh-count" aria-live="off"></span>
+      <span class="mesh-cpu" aria-live="off"></span>
+    </div>
+  </fieldset>
+</mesh-cloud>
+
+<script>
+  import { cloudSampleIntervalMs, cloudSampleRate } from '../lib/cloud-timing';
+  import { createMeshCloudRenderer } from '../lib/mesh-cloud-renderer';
+
+  class MeshCloud extends HTMLElement {
+    private cleanup?: () => void;
+
+    connectedCallback() {
+      const canvas = this.querySelector('canvas')!;
+      const poster = this.querySelector('img')!;
+      const status = this.querySelector<HTMLElement>('.mesh-status')!;
+      const controls = this.querySelector('fieldset')!;
+      const phase = this.querySelector<HTMLInputElement>('[name=phase]')!;
+      const method = this.querySelector<HTMLSelectElement>('[name=method]')!;
+      const spacing = this.querySelector<HTMLSelectElement>('[name=spacing]')!;
+      const wireframe = this.querySelector<HTMLInputElement>('[name=wireframe]')!;
+      const play = this.querySelector<HTMLInputElement>('[name=play]')!;
+      const time = this.querySelector('output')!;
+      const count = this.querySelector<HTMLElement>('.mesh-count')!;
+      const cpu = this.querySelector<HTMLElement>('.mesh-cpu')!;
+      const events = new AbortController();
+      const { signal } = events;
+      let renderer: Awaited<ReturnType<typeof createMeshCloudRenderer>> = null;
+      let visible = false;
+      let loading = false;
+      let failed = false;
+      let timer: number | undefined;
+      let playhead = 0;
+
+      const render = () => {
+        renderer?.draw(wireframe.checked);
+      };
+      const rebuild = (sample = phase.valueAsNumber) => {
+        if (!renderer) return;
+        const seconds = sample.toFixed(2);
+        time.value = `${seconds} s`;
+        phase.setAttribute('aria-valuetext', `${seconds} 秒`);
+        const { triangles, cpuMs } = renderer.update(
+          Number(spacing.value), sample, method.value === 'mt' ? 'mt' : 'mc',
+        );
+        count.textContent = `${triangles.toLocaleString('zh-CN')} 个三角形`;
+        cpu.textContent = `CPU ${cpuMs.toFixed(1)} ms`;
+        render();
+      };
+
+      const advance = () => {
+        const end = Number(phase.max);
+        playhead = Math.min(end, playhead + 1 / cloudSampleRate);
+        phase.valueAsNumber = playhead;
+        rebuild(playhead);
+        if (playhead >= end) {
+          play.checked = false;
+          syncPlayback();
+        }
+      };
+      const syncPlayback = () => {
+        window.clearInterval(timer);
+        timer = undefined;
+        if (!renderer || !play.checked || !visible || document.hidden) return;
+        if (phase.value === phase.max) {
+          phase.value = '0';
+          rebuild();
+        }
+        playhead = phase.valueAsNumber;
+        timer = window.setInterval(advance, cloudSampleIntervalMs);
+      };
+      const fallback = () => {
+        failed = true;
+        renderer?.dispose();
+        renderer = null;
+        syncPlayback();
+        controls.disabled = true;
+        canvas.hidden = true;
+        poster.hidden = false;
+        status.textContent = '实时渲染暂不可用，当前显示静态预览。';
+      };
+      const init = async () => {
+        loading = true;
+        status.textContent = '正在加载 Marching Cubes 查找表…';
+        try {
+          const ready = await createMeshCloudRenderer(canvas, signal);
+          if (signal.aborted || failed) {
+            ready?.dispose();
+            return;
+          }
+          if (!ready) {
+            fallback();
+            return;
+          }
+          renderer = ready;
+          canvas.hidden = false;
+          poster.hidden = true;
+          rebuild();
+          controls.disabled = false;
+          status.textContent = '';
+          syncPlayback();
+        } catch (error) {
+          if (signal.aborted) return;
+          console.error('Mesh cloud initialization failed', error);
+          fallback();
+        } finally {
+          loading = false;
+        }
+      };
+
+      const stage = canvas.parentElement!;
+      const intersection = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        if (visible && !renderer && !loading && !failed) void init();
+        syncPlayback();
+      });
+      intersection.observe(stage);
+      const resize = new ResizeObserver(render);
+      resize.observe(stage);
+      const pauseAndRebuild = () => {
+        play.checked = false;
+        syncPlayback();
+        rebuild();
+      };
+      phase.addEventListener('input', pauseAndRebuild, { signal });
+      method.addEventListener('change', pauseAndRebuild, { signal });
+      spacing.addEventListener('change', () => rebuild(), { signal });
+      wireframe.addEventListener('change', render, { signal });
+      play.addEventListener('change', syncPlayback, { signal });
+      document.addEventListener('visibilitychange', syncPlayback, { signal });
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        fallback();
+      }, { signal });
+      canvas.addEventListener('webglcontextrestored', () => {
+        failed = false;
+        if (visible && !loading) void init();
+      }, { signal });
+
+      this.cleanup = () => {
+        events.abort();
+        intersection.disconnect();
+        resize.disconnect();
+        window.clearInterval(timer);
+        renderer?.dispose();
+      };
+    }
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
+  }
+
+  if (!customElements.get('mesh-cloud')) customElements.define('mesh-cloud', MeshCloud);
+</script>
+
+<style>
+  .mesh-demo {
+    display: block;
+    width: 100%;
+    margin-block: 1.6rem 2.2rem;
+    border: 1px solid var(--line);
+    border-radius: .7rem;
+    overflow: hidden;
+    background: var(--surface);
+    scroll-margin-block: 1rem;
+  }
+  .mesh-stage { aspect-ratio: 16 / 9; background: linear-gradient(#5b89aa, #95b6c9); }
+  .mesh-stage canvas, .mesh-stage img { display: block; width: 100%; height: 100%; }
+  .mesh-stage [hidden] { display: none; }
+  .mesh-status { color: var(--muted); padding: .55rem 1rem; font-size: .88rem; }
+  .mesh-status:empty { padding: 0; }
+  .mesh-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+    align-items: end;
+    min-width: 0;
+    margin: 0;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    padding: .9rem 1rem;
+    font-size: .85rem;
+  }
+  .mesh-controls input { accent-color: var(--accent); }
+  .mesh-phase { flex: 1 0 min(100%, 12rem); display: grid; grid-template-columns: 1fr auto; gap: .3rem; }
+  .mesh-phase input { width: 100%; grid-column: 1 / -1; }
+  .mesh-phase output, .mesh-count { color: var(--accent); font-family: var(--mono); }
+  .mesh-select { display: grid; gap: .3rem; }
+  .mesh-select select {
+    min-height: 2rem;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    padding-inline: .45rem;
+    background: #101216;
+    color: inherit;
+    font: inherit;
+  }
+  .mesh-select select:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .mesh-options { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .65rem; min-height: 2rem; }
+  .mesh-options label { white-space: nowrap; }
+  .mesh-cpu { color: var(--muted); font-family: var(--mono); white-space: nowrap; }
+</style>

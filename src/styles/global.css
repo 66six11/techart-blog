@@ -41,27 +41,12 @@ nav a:hover, nav a[aria-current], .footer-inner a:hover { color: var(--accent); 
 .button:hover { background: #f5e6b5; }
 
 .hero-figure { border: 1px solid var(--line); min-width: 0; border-radius: .75rem; overflow: hidden; background: var(--surface); }
+.hero-image, .hero-image img { display: block; width: 100%; }
+.hero-image:focus-visible { outline-offset: -4px; }
+.hero-image img { height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; }
 .hero-figure figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .9rem 1.15rem; border-block-start: 1px solid var(--line); font-size: .875rem; color: var(--muted); }
 .hero-figure a, .section-heading a, .back-link { color: var(--accent); }
 .hero-figure a:hover, .section-heading a:hover, .back-link:hover { text-decoration: underline; text-underline-offset: .25em; }
-.wave-field { display: block; min-width: 0; }
-.wave-field canvas {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1.52;
-  background-color: #141922;
-  background-image:
-    radial-gradient(ellipse at 52% 42%, #34465d66, transparent 65%),
-    linear-gradient(#a6b7d00d 1px, transparent 1px),
-    linear-gradient(90deg, #a6b7d00d 1px, transparent 1px);
-  background-size: auto, 1.75rem 1.75rem, 1.75rem 1.75rem;
-  background-position: center;
-}
-.wave-interactive { overflow: hidden; border: 1px solid var(--line); border-radius: .65rem; margin-block: 1.6rem; }
-.wave-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) 4ch; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface); }
-.wave-controls input { width: 100%; accent-color: var(--accent); }
-.wave-controls output { font-family: var(--mono); color: var(--accent); }
-
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-block-end: 1.05rem; }
 .section-heading h2 { font-size: 1.55rem; letter-spacing: -.025em; }
 .section-heading a { font-size: .875rem; }

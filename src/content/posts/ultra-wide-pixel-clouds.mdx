@@ -1,0 +1,103 @@
+---
+title: 超广度像素云的探索与研究
+description: 从体积云有限着色到卡通网格云，探索怎样让云海跨越远近尺度，同时保留像素画的块面感。
+published: 2026-12-11
+category: 文章
+hasDemo: true
+tags: [体积云, 像素渲染, GLSL]
+---
+
+import PixelCloud from '../../components/PixelCloud.astro';
+import MeshCloud from '../../components/MeshCloud.astro';
+import CloudClipmap from '../../components/CloudClipmap.astro';
+import WebGpuCloudSea from '../../components/WebGpuCloudSea.astro';
+
+## 序言
+
+我想做一个可以大跨度缩放的开阔世界。拉远时，希望云海足够广，能越过山脊和河谷，把几公里的地形连成一幅画。拉近时，云团仍然要有厚薄和明暗，轮廓与内部层次也要保留像素画的块面感。
+
+我的初步思路是对体积云做有限着色。先沿视线采样云的密度，保留遮挡、厚度和光照这些决定体积感的信息，再把合成用的亮度和透明度压到少量档位。这样可以分别调整云的形状和像素风格。
+
+本文中的 Unity 示例来自 [TA-Unity 原项目](https://github.com/66six11/TA-Unity)。
+
+## 实验效果
+
+下面是 Unity 原型 **Pixel Cloud Landscape** 的 WebGL 2 复现。它使用原场景的河谷网格、云覆盖图、体积纹理和正交相机参数。默认画面对应约 6.62 公里高的视野，拖动滑块可以观察同一片云海在不同尺度下的轮廓。把渲染模式切到「连续着色」，可以在同一个视角下比较量化前后的色块和云缘。 [Unity 场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/Pixel%20Cloud%20Landscape.unity) · [河谷网格](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/River%20Valley.asset) · [云材质](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/Cloud%20Field.mat)
+
+<PixelCloud />
+
+## 从体积积分到有限着色
+
+每条视线先和云层的上下边界相交，再由地形深度截断。原型在这个区间取 24 个样本。每步的密度乘以步长和消光系数得到光学厚度增量 `Δτ`，它对最终颜色的权重是当前透射率乘以 `1 − exp(−Δτ)`。沿视线累计这些权重，就能得到云的不透明度和平均亮度。 [视线积分](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/CloudLandscape.shader#L165-L238)
+
+亮度先经过一条分段映射，再落到五个档位，由贝塞尔曲线生成云色。合成透明度则使用另一组阈值，按视线的总光学厚度在 `0.721`、`0.884` 和 `1.0` 之间切换。实验里的「光照亮度」和「视线不透明度」可以分别查看量化前的这两个量。 [亮度分档与贝塞尔着色](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/CloudLandscape.shader#L122-L151) · [透明度合成](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/CloudLandscape.shader#L236-L264)
+
+## 缩放时保留哪些细节
+
+云带的分布来自世界坐标中的覆盖图，云团的鼓包和边缘侵蚀由两张三维纹理控制。视野拉远后，一个像素会覆盖更大的世界空间。此时，着色器逐渐把像素无法分辨的侵蚀纹理替换成平均值，以保留大轮廓并减少细节抖动。地面云影沿用同一张覆盖图和相同的风偏移，所以开启风动时，阴影会跟着云场一起移动。 [云密度采样](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/CloudLandscape.shader#L41-L77) · [地面云影](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/CloudLandscape.shader#L153-L163)
+
+当前实验把云和河谷绘制到同一低分辨率网格上，再以最近邻方式放大。网页使用固定的天空补光近似 Unity 的环境光探针，默认采样高度为 240 像素，也可切换到源场景设定的 420 像素。 [Unity 像素渲染通道](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PixelCloudLandscape/LandscapeClouds.cs#L233-L271)
+
+云覆盖图和三维纹理来自 SixthSurge 的 Photon Shaders。 [Unity 仓库中的纹理资产](https://github.com/66six11/TA-Unity/tree/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/PhotonCloudShapes) · [Photon Shaders 许可](/pixel-cloud/Photon-License.txt)
+
+## 从体积云到卡通网格云
+
+云海的整体效果达到了预期，但我很难控制每团云的边缘。噪声会在轮廓上挖出许多小孔，也会留下零散的薄雾。分辨率降低后，这些细节容易变成一个个碎像素。即使减少着色档位，轮廓本身仍然可能很碎。
+
+后来研究函数地形时，我想到可以用同样的标量场描述云的内外，再提取一层等值面，直接用网格画出云的轮廓。Keijiro 的 Unity 示例演示了如何用计算着色器生成 Marching Cubes 网格。我沿用云层的噪声函数，改用显式的三角网格，再把表面光照压成阴影、过渡和高光三档。 [ComputeMarchingCubes](https://github.com/keijiro/ComputeMarchingCubes)
+
+网页实验取了相当于原场景横向三乘三块、纵向一块的小片云层。它复用了场景的噪声参数和卡通材质的分档规则，由 CPU 在规则网格上采样、查表和插值，最后交给 WebGL 2 着色。网页这里采用同一工程的规则立方体查找表来重现早期 MC 路径。 [Isometric Cloud Sea 场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Isometric%20Cloud%20Sea.unity) · [云层密度函数](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/CloudMesher.compute#L131-L179) · [卡通着色](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/MeshCloudSurface.shader) · [规则单元表](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/TransvoxelCases.bytes) · [规则单元表许可](/mesh-cloud/Transvoxel-LICENSE.txt)
+
+<MeshCloud />
+
+## 网格为什么会跳动
+
+在同一个立方体案例内，等值面顶点会沿网格边连续移动。当某个角点的密度跨过等值阈值，八个角点组成的符号掩码就会变，查找表可能返回另一组边。此时三角形可能出现、消失或改连，细小的云团和云边更容易看出变化。以 30 Hz 采样并重建网格。 [Unity 规则立方体提取](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/CloudMesher.compute#L523-L581)
+
+可以打开「线框」并慢慢拖动「采样时刻」，观察三角形什么时候变多、变少或重新连接。例如在默认步长下，从 0.00 秒向右移动一格到 0.01 秒，三角形就从 6,604 个变成了 6,596 个。切到更粗的网格后，同一处轮廓由更少的采样点描述，局部改连通常更明显。
+
+## 改用 Marching Tetrahedra
+
+后来我试了 Marching Tetrahedra（MT）。这个版本沿一条体对角线把每个立方体拆成六个四面体，再在各个四面体内部用线性插值找出等值面。规则一致的剖分让相邻单元在共享面上得到相同的交线。我在这片云上观察到，细小云团和云边随时间变化时更平顺。角点跨过阈值时，四面体内的三角形依然可能出现或消失。 [Unity MT 场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Isometric%20Cloud%20Sea%20Marching%20Tetrahedra.unity) · [MT 提取代码](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/CloudMarchingTetrahedra.hlsl) · [Doi 与 Koide 的四面体等值面论文](https://globals.ieice.org/en_transactions/information/10.1587/e74-d_1_214/_p)
+
+代价是同一批采样点要处理更多单元，等值面还可能穿过面对角线和体对角线，生成更密的网格。默认步长下，0.00 秒时 MC 生成 6,604 个三角形，MT 生成 19,472 个，约为 MC 的 2.95 倍。
+
+上面的实验可以切换「提取算法」，用同一个采样时刻、网格步长和光照对照 MC 与 MT。切换时会暂停播放，面板里的 CPU 时间包含当前帧的密度采样和网格提取，实际耗时随设备和帧变化。
+
+## LOD 的瓶颈出现在更新时
+
+接下来我试着把 MT 做成大世界 LOD。一开始，我把注意力放在不同距离该用多粗的网格，以及粗细网格怎样接起来。场景静止时，减少远处三角形确实能省一些开销。但一到 LOD 切换，密度重采样、重新提取网格和过渡面处理会在同一次更新里发生。我一直在调 LOD 的细节，真正卡住的却是一次更新要做多少工作。
+
+后来我想起了地形用的 Clipmap。对于一片铺向远方的云层，可以用围绕视点的固定尺寸网格承载不同尺度，再让 GPU 直接负责网格生成和绘制。这一版原型放在 `LargeWorldMeshCloudLab`。 [实验目录](https://github.com/66six11/TA-Unity/tree/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab) · [大世界云海场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/Large%20World%20Mesh%20Cloud.unity)
+
+## 用 GPU Clipmap 承载云层
+
+场景配置了五层网格，每层横向划分为 64 × 64 个单元，垂直方向划分为 22 个单元。越外层，水平步长越大，每层翻倍。每个粗层跳过内层已覆盖的区域，交界处的粗单元补采面上的中点，再按细层共享面的剖分方式生成过渡网格。这样相邻层在接缝处会从相同的世界坐标取样。  [过渡网格提取](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.compute#L339-L393)
+
+拖动下方的 X 或 Z 可以看焦点吸附和各层原点的移动，数值以最细层的格距为单位，图中每四格画一条网格线。网页示意聚焦于焦点吸附与风动重建。Unity 运行时开启视锥剔除后，相机移动、旋转和投影变化也能触发重建。 [重建触发条件](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L73-L97) · [网格原点吸附](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L206-L219)
+
+<CloudClipmap />
+
+## 让 GPU 决定提取和绘制的数量
+
+CPU 提交各环的范围、视锥和采样参数。GPU 先跳过被视锥剔除的网格组、内环覆盖区，以及密度符号没有变化的单元，把剩下的单元压入活动列表。活动单元数直接生成 `DispatchIndirect` 参数，MT 只对这份列表做等值面提取。 [活动单元分类与派发参数](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.compute#L192-L243) · [Unity 间接派发](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L250-L264)
+
+生成的三角形留在 GPU 缓冲区，另一个计算阶段把三角形计数转换成间接绘制的顶点数。Unity 用 `RenderPrimitivesIndirect` 提交绘制，顶点着色器根据顶点 ID 读取对应的三角形。CPU 无需读回生成结果或三角形数量。 [生成绘制参数](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.compute#L396-L407) · [提交间接绘制](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L98-L110) · [顶点着色器读取缓冲区](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloudSurface.shader#L69-L84)
+
+没有触发重建时，渲染继续使用上一批三角形。每次触发重建，这一版都会重新遍历当前环带，在分类阶段跳过视锥外网格组和内层覆盖区。Clipmap 约束各层的采样范围，活动列表和间接绘制则让后续工作量取决于 GPU 实际筛出和生成的结果。
+
+## 在网页里移动相机
+
+下面是同一条流程的 WebGPU 实验。拖动画面，或聚焦后用 WASD 和方向键平移相机。打开「LOD 着色」，可以观察正交模式怎样让 L0 覆盖整个画面，再切到透视模式比较五层网格的分布。云形沿用前一版 MT 实验的值噪声和侵蚀频率，远处会衰减无法分辨的高频噪声。
+
+<WebGpuCloudSea />
+
+网页实验保留了 GPU 活动单元压缩和间接绘制。正交模式只提取覆盖画面的 L0，横向为 64 × 64 个单元。透视模式提取五层 Clipmap，每层横向为 40 × 40 个单元，并生成粗细层过渡。两种模式都使用 18 个垂直单元。面板读取计数只用于显示，网格派发和绘制都直接使用 GPU 写入的参数。
+
+## 正交相机下直接缩放 Clipmap
+
+我想到的方式是对clipmap进行缩放，先求正交视锥与云层相交后的水平范围，整个正交视锥和云层相交的水平范围来确定 L0 的覆盖面积，并预留焦点吸附可能造成的位移。把视野拉到最近时，也要算上画面四角射线穿过云层顶面和底面的范围。网页把这部分余量纳入缩放比例，因此拉远后，64 × 64 的 L0 仍会覆盖整个画面，只需提取这一层。对照面板上的 L0 数值可以看到，视野高度翻倍，世界格距也翻倍，屏幕像素间距保持一致。云层厚度和噪声频率仍按世界单位计算。 [Unity 原型的视锥与云层求交](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L112-L149)
+
+在「投影与 LOD」里切到「透视 · 原始 LOD」，可以对照原型的另一条路径。透视模式以相机位置为 Clipmap 焦点，L0 固定为场景设定的 5.2 米。改变视野高度时，透视相机沿视线移动，面板显示的是画面中心所在深度的参考像素间距。打开 LOD 着色，可以观察各层网格在不同深度上的覆盖范围。 [透视相机焦点](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L112-L115)
+
+不过现在会发现，当缩放足够大的时候就看起来形状不明，这是下一步研究的优化方向

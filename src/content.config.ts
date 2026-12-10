@@ -9,6 +9,7 @@ const posts = defineCollection({
     description: z.string(),
     published: z.coerce.date(),
     category: z.enum(['文章', '实验']),
+    hasDemo: z.boolean().default(false),
     tags: z.array(z.string()),
   }),
 });

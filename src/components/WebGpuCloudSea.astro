@@ -1,0 +1,326 @@
+<webgpu-cloud-sea class="gpu-cloud" id="webgpu-cloud-sea">
+  <figure>
+    <div class="gpu-cloud-stage">
+      <canvas tabindex="0" aria-label="WebGPU 实时云海。拖动或用 WASD 与方向键平移相机。" hidden></canvas>
+      <img src="/mesh-cloud/clipmap-preview.webp" alt="斜俯视角下延伸至远处的蓝白色网格云海" width="752" height="423" loading="lazy" />
+    </div>
+    <figcaption>
+      <p class="gpu-cloud-status" role="status">滚动到此处加载 WebGPU 云海。</p>
+      <p class="gpu-cloud-details" hidden>
+        <span class="gpu-cloud-focus"></span>
+        <span class="gpu-cloud-count"></span>
+      </p>
+    </figcaption>
+  </figure>
+  <fieldset aria-label="WebGPU 云海相机与渲染设置" disabled>
+    <div class="gpu-cloud-zoom">
+      <label for="clipmap-cloud-zoom">视野高度</label><output for="clipmap-cloud-zoom" aria-live="off">1.52 km</output>
+      <input id="clipmap-cloud-zoom" type="range" min="180" max="1400" step="10" value="760" aria-valuetext="1.52 km" />
+    </div>
+    <div class="gpu-cloud-options">
+      <label class="gpu-cloud-projection">
+        投影与 LOD
+        <select name="projection">
+          <option value="orthographic" selected>正交 · 全视野 L0</option>
+          <option value="perspective">透视 · 原始 LOD</option>
+        </select>
+      </label>
+      <label><input name="lod" type="checkbox" /> LOD 着色</label>
+      <label><input name="wind" type="checkbox" /> 风动</label>
+      <button type="button">重置相机</button>
+    </div>
+  </fieldset>
+  <ul class="gpu-cloud-legend" aria-label="LOD 着色图例" hidden>
+    <li><i style="--swatch: #ffba59"></i>L0</li>
+    <li><i style="--swatch: #63d4d4"></i>L1</li>
+    <li><i style="--swatch: #7d9eff"></i>L2</li>
+    <li><i style="--swatch: #c58af0"></i>L3</li>
+    <li><i style="--swatch: #fa9eb8"></i>L4</li>
+  </ul>
+</webgpu-cloud-sea>
+
+<script>
+  import { cloudSampleIntervalMs, sampleCloudTime } from '../lib/cloud-timing';
+  import { createClipmapCloud, initialCloudHalfHeight, minimumCloudHalfHeight, type CloudView } from '../lib/clipmap-cloud';
+
+  const heading = 1 / Math.sqrt(2);
+  const pitchSine = 1 / Math.sqrt(3);
+  const movementKeys = ['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright'];
+
+  class WebGpuCloudSea extends HTMLElement {
+    private cleanup?: () => void;
+
+    connectedCallback() {
+      const canvas = this.querySelector('canvas')!;
+      const poster = this.querySelector('img')!;
+      const controls = this.querySelector('fieldset')!;
+      const status = this.querySelector<HTMLElement>('.gpu-cloud-status')!;
+      const details = this.querySelector<HTMLElement>('.gpu-cloud-details')!;
+      const focus = this.querySelector<HTMLElement>('.gpu-cloud-focus')!;
+      const count = this.querySelector<HTMLElement>('.gpu-cloud-count')!;
+      const zoom = this.querySelector<HTMLInputElement>('input[type=range]')!;
+      const zoomValue = this.querySelector('output')!;
+      const projection = this.querySelector<HTMLSelectElement>('[name=projection]')!;
+      const lod = this.querySelector<HTMLInputElement>('[name=lod]')!;
+      const wind = this.querySelector<HTMLInputElement>('[name=wind]')!;
+      const legend = this.querySelector<HTMLElement>('.gpu-cloud-legend')!;
+      zoom.min = String(minimumCloudHalfHeight);
+      const events = new AbortController();
+      const { signal } = events;
+      const view: CloudView = {
+        x: 0, z: 0, halfHeight: initialCloudHalfHeight, phase: 0, showLod: false, projection: 'orthographic',
+      };
+      const keys = new Set<string>();
+      let renderer: Awaited<ReturnType<typeof createClipmapCloud>> = null;
+      let pointer: { id: number; x: number; y: number } | undefined;
+      let visible = false;
+      let loading = false;
+      let failed = false;
+      let dirty = true;
+      let drawing = false;
+      let frame = 0;
+      let retry = 0;
+      let lastTime = 0;
+      let windSeconds = 0;
+
+      const fail = (message?: string) => {
+        if (message) console.error('Clipmap cloud WebGPU:', message);
+        failed = true;
+        renderer?.dispose();
+        renderer = null;
+        controls.disabled = true;
+        canvas.hidden = true;
+        details.hidden = true;
+        legend.hidden = true;
+        poster.hidden = false;
+        status.textContent = '实时 WebGPU 渲染暂不可用，当前显示静态预览。';
+        keys.clear();
+        window.clearTimeout(retry);
+      };
+
+      const queueFrame = () => {
+        if (renderer && !frame && visible && !document.hidden) frame = requestAnimationFrame(tick);
+      };
+      const refresh = () => {
+        dirty = true;
+        queueFrame();
+      };
+
+      const move = (horizontal: number, forward: number) => {
+        view.x = Math.max(-20000, Math.min(20000, view.x + (horizontal + forward) * heading));
+        view.z = Math.max(-20000, Math.min(20000, view.z + (forward - horizontal) * heading));
+        refresh();
+      };
+
+      const tick = (time: number) => {
+        frame = 0;
+        if (!renderer || !visible || document.hidden) return;
+        const dt = lastTime ? Math.min((time - lastTime) * 0.001, 0.05) : 0;
+        lastTime = time;
+        if (keys.size) {
+          const speed = view.halfHeight * dt * 0.55;
+          const across = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
+          const along = Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'));
+          move(across * speed, along * speed);
+        }
+        if (wind.checked) {
+          windSeconds += dt;
+          const sample = sampleCloudTime(windSeconds);
+          if (sample !== view.phase) {
+            view.phase = sample;
+            refresh();
+          }
+        }
+        if (keys.size || wind.checked) queueFrame();
+        if (!dirty || drawing) return;
+        dirty = false;
+        drawing = true;
+        focus.textContent = `焦点 X ${Math.round(view.x)} · Z ${Math.round(view.z)} m`;
+        void renderer.draw({ ...view }).then(({ stats, needsRefresh }) => {
+          if (signal.aborted || failed) return;
+          if (stats) {
+            status.textContent = stats.limited ? '当前视野达到三角形缓冲区上限。' : '';
+            details.hidden = false;
+            poster.hidden = true;
+            const lodInfo = stats.isPerspective ? `过渡单元 ${stats.transition.toLocaleString('zh-CN')}` : '全视野 L0';
+            const pixelLabel = stats.isPerspective ? '焦平面约 ' : '';
+            count.textContent = `活动单元 ${stats.active.toLocaleString('zh-CN')} · ${lodInfo} · 三角形 ${stats.triangles.toLocaleString('zh-CN')} · L0 ${stats.finestStep.toFixed(2)} m / ${pixelLabel}${stats.screenStep.toFixed(2)} px`;
+          }
+          window.clearTimeout(retry);
+          if (needsRefresh) retry = window.setTimeout(refresh, cloudSampleIntervalMs);
+        }).catch((error) => {
+          if (!signal.aborted && !failed) fail(String(error));
+        }).finally(() => {
+          drawing = false;
+          if (dirty) queueFrame();
+        });
+      };
+
+      const init = async () => {
+        loading = true;
+        status.textContent = '正在编译 WebGPU 云海管线…';
+        try {
+          const ready = await createClipmapCloud(canvas, signal, fail);
+          if (signal.aborted || failed) {
+            ready?.dispose();
+            return;
+          }
+          if (!ready) {
+            fail();
+            return;
+          }
+          renderer = ready;
+          canvas.hidden = false;
+          controls.disabled = false;
+          status.textContent = '正在生成首批云海网格…';
+          refresh();
+        } catch (error) {
+          if (!signal.aborted) fail(String(error));
+        } finally {
+          loading = false;
+        }
+      };
+
+      const setZoom = () => {
+        view.halfHeight = zoom.valueAsNumber;
+        const value = `${(view.halfHeight * 0.002).toFixed(2)} km`;
+        zoomValue.value = value;
+        zoom.setAttribute('aria-valuetext', value);
+        refresh();
+      };
+      zoom.addEventListener('input', setZoom, { signal });
+      projection.addEventListener('change', () => {
+        view.projection = projection.value === 'perspective' ? 'perspective' : 'orthographic';
+        refresh();
+      }, { signal });
+      lod.addEventListener('change', () => {
+        view.showLod = lod.checked;
+        legend.hidden = !lod.checked;
+        refresh();
+      }, { signal });
+      wind.addEventListener('change', () => {
+        lastTime = 0;
+        queueFrame();
+      }, { signal });
+      controls.querySelector('button')!.addEventListener('click', () => {
+        view.x = view.z = 0;
+        zoom.valueAsNumber = initialCloudHalfHeight;
+        setZoom();
+      }, { signal });
+
+      canvas.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || pointer) return;
+        canvas.focus({ preventScroll: true });
+        pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        canvas.setPointerCapture(event.pointerId);
+      }, { signal });
+      canvas.addEventListener('pointermove', (event) => {
+        if (pointer?.id !== event.pointerId) return;
+        const worldPerPixel = 2 * view.halfHeight / canvas.clientHeight;
+        move((pointer.x - event.clientX) * worldPerPixel, (event.clientY - pointer.y) * worldPerPixel / pitchSine);
+        pointer.x = event.clientX;
+        pointer.y = event.clientY;
+      }, { signal });
+      canvas.addEventListener('lostpointercapture', (event) => {
+        if (pointer?.id === event.pointerId) pointer = undefined;
+      }, { signal });
+      canvas.addEventListener('keydown', (event) => {
+        const key = event.key.toLowerCase();
+        if (!movementKeys.includes(key) || event.ctrlKey || event.altKey || event.metaKey) return;
+        event.preventDefault();
+        if (!keys.size && !wind.checked) lastTime = 0;
+        keys.add(key);
+        queueFrame();
+      }, { signal });
+      canvas.addEventListener('keyup', (event) => { keys.delete(event.key.toLowerCase()); }, { signal });
+      canvas.addEventListener('blur', () => { keys.clear(); }, { signal });
+
+      const stage = canvas.parentElement!;
+      const intersection = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        lastTime = 0;
+        if (!visible) keys.clear();
+        else if (!renderer && !loading && !failed) void init();
+        else refresh();
+      });
+      intersection.observe(stage);
+      const resize = new ResizeObserver(refresh);
+      resize.observe(stage);
+      document.addEventListener('visibilitychange', () => {
+        keys.clear();
+        lastTime = 0;
+        refresh();
+      }, { signal });
+
+      this.cleanup = () => {
+        events.abort();
+        intersection.disconnect();
+        resize.disconnect();
+        cancelAnimationFrame(frame);
+        window.clearTimeout(retry);
+        renderer?.dispose();
+      };
+    }
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
+  }
+
+  if (!customElements.get('webgpu-cloud-sea')) customElements.define('webgpu-cloud-sea', WebGpuCloudSea);
+</script>
+
+<style>
+  .gpu-cloud {
+    display: block;
+    width: 100%;
+    margin-block: 1.5rem 2rem;
+    border: 1px solid var(--line);
+    border-radius: .7rem;
+    background: var(--surface);
+    overflow: hidden;
+    scroll-margin-block: 1rem;
+  }
+  .gpu-cloud-stage { position: relative; aspect-ratio: 16 / 9; background: #7196af; }
+  .gpu-cloud-stage canvas, .gpu-cloud-stage img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  .gpu-cloud-stage img { object-fit: cover; pointer-events: none; }
+  .gpu-cloud-stage canvas { cursor: grab; touch-action: none; }
+  .gpu-cloud-stage canvas:active { cursor: grabbing; }
+  .gpu-cloud-stage canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+  .gpu-cloud [hidden] { display: none; }
+  figcaption { padding-inline: 1rem; color: var(--muted); font-size: .85rem; }
+  .gpu-cloud-status:not(:empty), .gpu-cloud-details:not([hidden]) { padding-block: .55rem; }
+  .gpu-cloud-details { display: flex; flex-wrap: wrap; gap: .12rem .9rem; font-variant-numeric: tabular-nums; }
+  fieldset {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: .5rem 1rem;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    margin: 0;
+    padding: .7rem 1rem;
+    font-size: .85rem;
+  }
+  .gpu-cloud-zoom { flex: 1 0 min(100%, 10rem); display: grid; grid-template-columns: 1fr auto; }
+  .gpu-cloud-zoom input { grid-column: 1 / -1; width: 100%; margin-inline: 0; }
+  output { color: var(--accent); font-family: var(--mono); }
+  .gpu-cloud-options { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
+  fieldset input { accent-color: var(--accent); }
+  .gpu-cloud-projection { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+  fieldset button, fieldset select {
+    min-height: 2rem;
+    padding-inline: .55rem;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    background: #101216;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  fieldset button:focus-visible, fieldset select:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .gpu-cloud-legend { display: flex; flex-wrap: wrap; gap: .25rem .8rem; list-style: none; margin: 0; padding: 0 1rem .7rem; color: var(--muted); font: .8rem/1.5 var(--mono); }
+  .gpu-cloud-legend li { display: inline-flex; align-items: center; gap: .28rem; }
+  .gpu-cloud-legend i { width: .55rem; height: .55rem; border-radius: .1rem; background: var(--swatch); }
+</style>
