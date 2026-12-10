@@ -1,0 +1,15 @@
+---
+import Base from '../../layouts/Base.astro';
+import PostList from '../../components/PostList.astro';
+import { getPosts } from '../../lib/posts';
+
+const experiments = (await getPosts()).filter(({ data }) => data.category === '实验');
+---
+
+<Base title="实验室" section="lab">
+  <section class="archive">
+    <h1>实验室</h1>
+    <p class="archive-description">通过可调节的示例观察图形学参数怎样影响画面。</p>
+    <PostList posts={experiments} />
+  </section>
+</Base>

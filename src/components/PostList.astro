@@ -1,0 +1,27 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { postDate, postUrl } from '../lib/posts';
+
+interface Props {
+  posts: CollectionEntry<'posts'>[];
+  heading?: 'h2' | 'h3';
+}
+
+const { posts, heading: Heading = 'h2' } = Astro.props;
+---
+
+<ul class="post-list">
+  {posts.map(({ id, data }) => (
+    <li>
+      <a class="post-card" href={postUrl(id)}>
+        <div class="post-meta">
+          <time datetime={postDate(data.published)}>{postDate(data.published)}</time>
+          <span>{data.tags.join(' / ')}</span>
+        </div>
+        <Heading class="post-title">{data.title}</Heading>
+        <p>{data.description}</p>
+        <span class="post-arrow" aria-hidden="true">↗</span>
+      </a>
+    </li>
+  ))}
+</ul>

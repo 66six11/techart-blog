@@ -1,0 +1,51 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+  section?: 'posts' | 'lab';
+}
+
+const {
+  title,
+  description = '关于实时渲染、着色器与技术美术工具的笔记和实验。',
+  section,
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#101216" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>{title ? `${title} · TechArt Lab` : 'TechArt Lab · 技术美术笔记'}</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          TechArt Lab
+        </a>
+        <nav aria-label="主导航">
+          <a href="/posts/" aria-current={section === 'posts' ? 'location' : undefined}>文章</a>
+          <a href="/lab/" aria-current={section === 'lab' ? 'location' : undefined}>实验室</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main" class="shell" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="shell footer-inner">
+        <span>TechArt Lab</span>
+        <a href="https://github.com/66six11/techart-blog">GitHub</a>
+      </div>
+    </footer>
+  </body>
+</html>

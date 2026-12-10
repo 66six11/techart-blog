@@ -1,0 +1,32 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { getPosts, postDate } from '../../lib/posts';
+
+export async function getStaticPaths() {
+  return (await getPosts()).map((post) => ({
+    params: { id: post.id },
+    props: { post },
+  }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+const { title, description, published, category, tags } = post.data;
+const isExperiment = category === '实验';
+---
+
+<Base title={title} description={description} section={isExperiment ? 'lab' : 'posts'}>
+  <article class="article">
+    <header class="article-header">
+      <a class="back-link" href={isExperiment ? '/lab/' : '/posts/'}>← {isExperiment ? '实验室' : '文章'}</a>
+      <div class="post-meta">
+        <time datetime={postDate(published)}>{postDate(published)}</time>
+        <span>{tags.join(' / ')}</span>
+      </div>
+      <h1>{title}</h1>
+      <p>{description}</p>
+    </header>
+    <div class="prose"><Content /></div>
+  </article>
+</Base>

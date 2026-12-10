@@ -1,0 +1,95 @@
+---
+interface Props {
+  interactive?: boolean;
+}
+
+const { interactive = false } = Astro.props;
+---
+
+<wave-field class:list={['wave-field', { 'wave-interactive': interactive }]}>
+  <canvas role="img" aria-label="以网格和颜色呈现的三维波面"></canvas>
+  {interactive && (
+    <label class="wave-controls">
+      <span>振幅</span>
+      <input type="range" min="0" max="2" step="0.05" value="1" />
+      <output>1.00</output>
+    </label>
+  )}
+</wave-field>
+
+<script>
+  class WaveField extends HTMLElement {
+    connectedCallback() {
+      const canvas = this.querySelector('canvas');
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
+
+      const input = this.querySelector('input');
+      const output = this.querySelector('output');
+
+      const draw = () => {
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!width || !height) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const amplitude = Number(input?.value ?? 1);
+        if (output) output.value = amplitude.toFixed(2);
+
+        const steps = 34;
+        const scale = Math.min(width / 805, height / 470);
+        const points = Array.from({ length: steps + 1 }, (_, row) =>
+          Array.from({ length: steps + 1 }, (_, column) => {
+            const x = (column / steps - 0.5) * 12;
+            const z = (row / steps - 0.5) * 12;
+            const phase = Math.hypot(x + 1.4, (z + 0.8) * 1.08);
+            const wave = 1.55 * Math.sin(phase * 1.21 - 0.55) * Math.exp(-phase * 0.14);
+            return {
+              x: width * 0.5 + (x - z) * 29 * scale,
+              y: height * 0.52 + (x + z) * 15 * scale - wave * amplitude * 60 * scale,
+              wave,
+            };
+          }),
+        );
+
+        for (let row = 0; row < steps; row++) {
+          for (let col = 0; col < steps; col++) {
+            const cell = [points[row][col], points[row + 1][col], points[row + 1][col + 1], points[row][col + 1]];
+            const level = (cell[0].wave * Math.min(amplitude, 1.6) + 1.6) / 3.2;
+            const hue = Math.max(38, Math.min(218, 215 - level ** 1.45 * 210));
+            const lightness = 17 + level * 43;
+
+            ctx.beginPath();
+            ctx.moveTo(cell[0].x, cell[0].y);
+            for (const point of cell.slice(1)) ctx.lineTo(point.x, point.y);
+            ctx.closePath();
+            ctx.fillStyle = `hsl(${hue} 55% ${lightness}%)`;
+            ctx.fill();
+            ctx.lineWidth = 0.6;
+            ctx.strokeStyle = `hsla(${hue} 62% 75% / 0.32)`;
+            ctx.stroke();
+          }
+        }
+      };
+
+      this.observer = new ResizeObserver(draw);
+      this.observer.observe(canvas);
+      this.events = new AbortController();
+      input?.addEventListener('input', draw, { signal: this.events.signal });
+    }
+
+    disconnectedCallback() {
+      this.observer?.disconnect();
+      this.events?.abort();
+    }
+
+    private observer?: ResizeObserver;
+    private events?: AbortController;
+  }
+
+  if (!customElements.get('wave-field')) customElements.define('wave-field', WaveField);
+</script>

@@ -1,0 +1,37 @@
+---
+import Base from '../layouts/Base.astro';
+import PostList from '../components/PostList.astro';
+import WaveField from '../components/WaveField.astro';
+import { getPosts, postUrl } from '../lib/posts';
+
+const posts = await getPosts();
+const articles = posts.filter(({ data }) => data.category === '文章').slice(0, 3);
+const experiment = posts.find(({ data }) => data.category === '实验');
+---
+
+<Base>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">TECHNICAL ART JOURNAL</p>
+      <h1>技术美术<span>笔记与实验</span></h1>
+      <p class="hero-description">记录实时渲染、着色器和工具开发。从一段公式、一张图，到一个能动手试的实验。</p>
+      <a class="button" href="/posts/">浏览文章</a>
+    </div>
+    {experiment && (
+      <figure class="hero-figure">
+        <WaveField />
+        <figcaption>
+          <span>程序化波面</span>
+          <a href={postUrl(experiment.id)}>打开实验 <span aria-hidden="true">↗</span></a>
+        </figcaption>
+      </figure>
+    )}
+  </section>
+  <section class="home-posts" aria-labelledby="recent">
+    <div class="section-heading">
+      <h2 id="recent">最近更新</h2>
+      <a href="/posts/">全部文章 <span aria-hidden="true">↗</span></a>
+    </div>
+    <PostList posts={articles} heading="h3" />
+  </section>
+</Base>

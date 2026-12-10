@@ -1,0 +1,15 @@
+---
+import Base from '../../layouts/Base.astro';
+import PostList from '../../components/PostList.astro';
+import { getPosts } from '../../lib/posts';
+
+const posts = (await getPosts()).filter(({ data }) => data.category === '文章');
+---
+
+<Base title="文章" section="posts">
+  <section class="archive">
+    <h1>文章</h1>
+    <p class="archive-description">实时渲染、着色器与技术美术工具的笔记。</p>
+    <PostList posts={posts} />
+  </section>
+</Base>

@@ -1,0 +1,26 @@
+---
+title: 程序化波面
+description: 调整波面振幅，观察径向波纹如何从中心向外衰减。
+published: 2026-12-11
+category: 实验
+tags: [Canvas, 高度场]
+---
+
+import WaveField from '../../components/WaveField.astro';
+
+拖动滑块改变振幅。把振幅设为 0 时，网格会变成平面。
+
+<WaveField interactive />
+
+## 波高如何计算
+
+先求每个网格点到波心的距离，再用正弦函数生成波纹。指数项让波纹离中心越远，高度越小。
+
+```js
+const distance = Math.hypot(x - centerX, (z - centerZ) * 1.08);
+const height = amplitude * 1.55
+  * Math.sin(distance * 1.21 - 0.55)
+  * Math.exp(-distance * 0.14);
+```
+
+每个网格点的高度参与屏幕坐标投影，网格颜色也随高度变化。
