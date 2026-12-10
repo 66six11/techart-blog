@@ -9,7 +9,7 @@ interface Props {
 
 const {
   title,
-  description = '关于实时渲染、着色器与技术美术工具的笔记和实验。',
+  description = '关于实时渲染、着色器与技术工具的笔记和实验。',
   section,
 } = Astro.props;
 ---
@@ -22,7 +22,7 @@ const {
     <meta name="description" content={description} />
     <meta name="theme-color" content="#101216" />
     <link rel="icon" type="image/png" href="/favicon.png" />
-    <title>{title ? `${title} · TechArt Lab` : 'TechArt Lab · 技术美术笔记'}</title>
+    <title>{title ? `${title} · TechArt Lab` : 'TechArt Lab · 技术笔记'}</title>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到正文</a>
