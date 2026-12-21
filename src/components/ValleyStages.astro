@@ -1,0 +1,24 @@
+---
+const labels = ['底地形', '混合山体', '替换河床'];
+---
+<figure id="valley-stages">
+  {labels.map((label,i) => <img width="1440" height="810" src={`/terrain-primitives/stage-${i}.png`} alt={`河谷构造阶段 · ${label}`} hidden={i !== 2} />)}
+  <div role="group" aria-label="地形构造阶段">
+    {labels.map((label,i) => <button type="button" aria-pressed={i === 2 ? 'true' : 'false'}>{label}</button>)}
+  </div>
+</figure>
+<script>
+  const valley = document.querySelector('#valley-stages')!;
+  const images = valley.querySelectorAll('img');
+  const buttons = valley.querySelectorAll('button');
+  buttons.forEach((button, i) => button.addEventListener('click', () => {
+    images.forEach((img,j) => img.hidden = i !== j);
+    buttons.forEach((b,j) => b.setAttribute('aria-pressed', String(i === j)));
+  }));
+</script>
+<style>
+  img { width: 100%; height: auto; border-radius: .5rem; }
+  div { display: flex; gap: .4rem; }
+  button { flex: 1; padding: .55rem .1rem; font: inherit; font-size: .9rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: .35rem; cursor: pointer; }
+  button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+</style>
