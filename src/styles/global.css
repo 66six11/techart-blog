@@ -82,3 +82,9 @@ nav a:hover, nav a[aria-current], .footer-inner a:hover { color: var(--accent); 
 @media (max-width: 585px) {
   .post-list { grid-template-columns: minmax(0, 1fr); }
 }
+
+.prose p img { display: block; max-width: 100%; height: auto; border-radius: .5rem; }
+.prose p > em:only-child { color: var(--muted); font-size: .9rem; font-style: normal; }
+.prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.prose th, .prose td { padding: .5rem .8rem; white-space: nowrap; text-align: left; border-bottom: 1px solid var(--line); }
+.prose th { color: var(--accent); }

@@ -1,0 +1,24 @@
+<figure>
+  <div class="comparison" id="penumbra-pair">
+    <img src="/stylized-penumbra/MixedReceiver.png" alt="普通衰减下的投影和球面" />
+    <div class="after">
+      <img src="/stylized-penumbra/ArtisticMixedShadow.png" alt="RGB 衰减下的投影和球面" />
+    </div>
+  </div>
+  <label>
+    普通衰减
+    <input type="range" value="34" aria-label="对比普通衰减与风格化半影"
+      oninput="document.getElementById('penumbra-pair').style.setProperty('--split',this.value+'%')" />
+    风格化半影
+  </label>
+</figure>
+
+<style>
+  .comparison { --split: 34%; position: relative; overflow: hidden; aspect-ratio: 530 / 243; border-radius: .5rem; }
+  /* Frame the two spheres in the same 530 × 243 region of both 1280 × 800 captures. */
+  img { position: absolute; width: 241.51%; max-width: none; left: -66.04%; top: -65.84%; }
+  .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--split)); }
+  .comparison::after { content: ""; position: absolute; inset: 0 auto 0 var(--split); border-left: 2px solid white; }
+  label { display: flex; align-items: center; gap: .75rem; font-size: .9rem; margin-top: .75rem; }
+  input { min-width: 0; flex: 1; accent-color: var(--accent); cursor: ew-resize; }
+</style>
