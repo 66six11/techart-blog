@@ -20,7 +20,7 @@ import RiverSection from '../../components/RiverSection.astro';
 
 ## 高度与权重构成一个地形样本
 
-[Génevaux 等人的地形特征基元模型](https://perso.liris.cnrs.fr/eric.galin/Articles/2015-terrain-from-primitives.pdf)将地貌组织为一棵构造树。叶节点描述单个特征，内部节点定义组合方式。对水平面上的位置 p = (x, z)，每个节点返回一对数值 **S(p) = (f, α)**。
+Génevaux 等人的地形特征基元模型将地貌组织为一棵构造树。叶节点描述单个特征，内部节点定义组合方式。对水平面上的位置 p = (x, z)，每个节点返回一对数值 **S(p) = (f, α)**。
 
 其中 f 是该节点在当前位置给出的目标高程，α 描述这个目标对组合结果的影响。两者分开存储，允许特征在边缘仍有非零高程，同时让它对周围地形的影响平滑消失。
 
@@ -132,7 +132,4 @@ float terrain = lerp(ground, waterLevel + bed, weight);
 
 这种构造方式保留了山体、图像和河道各自的编辑参数，最终仍然为每个 (x, z) 输出唯一高程。因此它可以描述陡坡与深切河谷，但无法在同一水平位置同时表达洞顶和洞底。需要悬垂或洞穴时，局部地表还要引入能表达多层交点的几何表示。
 
-## 参考资料与图示来源
-
-- Jean-David Génevaux 等，[Terrain Modeling from Feature Primitives](https://perso.liris.cnrs.fr/eric.galin/Articles/2015-terrain-from-primitives.pdf)，Computer Graphics Forum，2015 年。[期刊条目](https://doi.org/10.1111/cgf.12530)。图 3 展示河谷构造树，第 4 节及第 5.1、5.2 节介绍特征基元、混合与替换运算。
-- 图 1 为 Unity 河谷场景的同机位离屏渲染，分辨率为 1440 × 810。图 2 为根据场景断面函数绘制的交互示意。山体剖面、河道参数、采样分块和更新策略均取自本例实现。
+[https://github.com/66six11/TA-Unity/tree/main/Assets/FeaturePrimitiveTerrain](https://github.com/66six11/TA-Unity/tree/main/Assets/FeaturePrimitiveTerrain)

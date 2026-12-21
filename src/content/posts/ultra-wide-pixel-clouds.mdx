@@ -44,7 +44,7 @@ import WebGpuCloudSea from '../../components/WebGpuCloudSea.astro';
 
 云海的整体效果达到了预期，但我很难控制每团云的边缘。噪声会在轮廓上挖出许多小孔，也会留下零散的薄雾。分辨率降低后，这些细节容易变成一个个碎像素。即使减少着色档位，轮廓本身仍然可能很碎。
 
-后来研究函数地形时，我想到可以用同样的标量场描述云的内外，再提取一层等值面，直接用网格画出云的轮廓。Keijiro 的 Unity 示例演示了如何用计算着色器生成 Marching Cubes 网格。我沿用云层的噪声函数，改用显式的三角网格，再把表面光照压成阴影、过渡和高光三档。 [ComputeMarchingCubes](https://github.com/keijiro/ComputeMarchingCubes)
+后来研究函数地形时，我想到可以用同样的标量场描述云的内外，再提取一层等值面，直接用网格画出云的轮廓。Keijiro 的 Unity 示例演示了如何用计算着色器生成 Marching Cubes 网格。我沿用云层的噪声函数，改用显式的三角网格，再把表面光照压成阴影、过渡和高光三档。
 
 网页实验取了相当于原场景横向三乘三块、纵向一块的小片云层。它复用了场景的噪声参数和卡通材质的分档规则，由 CPU 在规则网格上采样、查表和插值，最后交给 WebGL 2 着色。网页这里采用同一工程的规则立方体查找表来重现早期 MC 路径。 [Isometric Cloud Sea 场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Isometric%20Cloud%20Sea.unity) · [云层密度函数](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/CloudMesher.compute#L131-L179) · [卡通着色](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/MeshCloudSurface.shader) · [规则单元表](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/TransvoxelCases.bytes) · [规则单元表许可](/mesh-cloud/Transvoxel-LICENSE.txt)
 
@@ -58,7 +58,7 @@ import WebGpuCloudSea from '../../components/WebGpuCloudSea.astro';
 
 ## 改用 Marching Tetrahedra
 
-后来我试了 Marching Tetrahedra（MT）。这个版本沿一条体对角线把每个立方体拆成六个四面体，再在各个四面体内部用线性插值找出等值面。规则一致的剖分让相邻单元在共享面上得到相同的交线。我在这片云上观察到，细小云团和云边随时间变化时更平顺。角点跨过阈值时，四面体内的三角形依然可能出现或消失。 [Unity MT 场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Isometric%20Cloud%20Sea%20Marching%20Tetrahedra.unity) · [MT 提取代码](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/CloudMarchingTetrahedra.hlsl) · [Doi 与 Koide 的四面体等值面论文](https://globals.ieice.org/en_transactions/information/10.1587/e74-d_1_214/_p)
+后来我试了 Marching Tetrahedra（MT）。这个版本沿一条体对角线把每个立方体拆成六个四面体，再在各个四面体内部用线性插值找出等值面。规则一致的剖分让相邻单元在共享面上得到相同的交线。我在这片云上观察到，细小云团和云边随时间变化时更平顺。角点跨过阈值时，四面体内的三角形依然可能出现或消失。 [Unity MT 场景](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Isometric%20Cloud%20Sea%20Marching%20Tetrahedra.unity) · [MT 提取代码](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/MeshCloud/Resources/MeshCloud/CloudMarchingTetrahedra.hlsl)
 
 代价是同一批采样点要处理更多单元，等值面还可能穿过面对角线和体对角线，生成更密的网格。默认步长下，0.00 秒时 MC 生成 6,604 个三角形，MT 生成 19,472 个，约为 MC 的 2.95 倍。
 
@@ -101,3 +101,5 @@ CPU 提交各环的范围、视锥和采样参数。GPU 先跳过被视锥剔除
 在「投影与 LOD」里切到「透视 · 原始 LOD」，可以对照原型的另一条路径。透视模式以相机位置为 Clipmap 焦点，L0 固定为场景设定的 5.2 米。改变视野高度时，透视相机沿视线移动，面板显示的是画面中心所在深度的参考像素间距。打开 LOD 着色，可以观察各层网格在不同深度上的覆盖范围。 [透视相机焦点](https://github.com/66six11/TA-Unity/blob/614e45a63cfced9f5882078a3d3d64b82d99513d/Assets/LargeWorldMeshCloudLab/LargeWorldCloud.cs#L112-L115)
 
 不过现在会发现，当缩放足够大的时候就看起来形状不明，这是下一步研究的优化方向
+
+[https://github.com/66six11/TA-Unity/tree/main/Assets/PixelCloudLandscape](https://github.com/66six11/TA-Unity/tree/main/Assets/PixelCloudLandscape)
