@@ -125,5 +125,3 @@ return w * lerp(curved, t.xxx, exitWeight);
 地面投影中色带的宽度取决于过滤后可见度的空间分布。若可见度从 0 到 1 的过渡仅占两个像素，RGB 曲线也只能在这两个像素内改变颜色。对于只有 0 和 1 两种可见度的硬阴影，曲线保持端点不变，投影边缘不会产生额外色带。
 
 因此，投影半影的宽度由实时阴影过滤或烘焙软度控制，曲面明暗过渡的范围由 w 控制。RGB 曲线决定这两段过渡中的冷暖变化，可以在保留原有光照两端颜色的同时，单独调整半影中段的色相。
-
-[https://github.com/66six11/TA-Unity/tree/main/Assets/ShadowChromaticDemo](https://github.com/66six11/TA-Unity/tree/main/Assets/ShadowChromaticDemo)

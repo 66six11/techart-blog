@@ -19,7 +19,7 @@ import TerrainRtin from '../../components/TerrainRtin.astro';
 
 ## 近景按距离分块，远景按形状分配三角形
 
-贴近地表飞行时，相机下方的岩壁和十几公里外的山坡可能同时出现在画面里。此时，同样长度的边投影到屏幕上，跨度可以相差几个数量级。四叉树可以把大部分细节集中在相机附近。
+贴近地表飞行时，相机下方的岩壁和十几公里外的山坡可能同时出现在画面里。此时，同样长度的边投影到屏幕上，跨度可以相差几个数量级。四叉树可以把大部分细节集中在相机附近。关于地形分块与批量绘制，Ulrich 在 [Chunked LOD](https://tulrich.com/geekstuff/chunklod.html) 中讨论了预处理、几何渐变与分块粒度之间的取舍。
 
 每个分块固定为 16 × 16 格。分块的四角、边中点和中心共九个采样点构成近似包围盒。相机到包围盒的三维距离低于分裂阈值时，分块一分为四。已分裂节点的合并距离放宽到原阈值的 1.25 倍，减少相机在边界附近移动时的反复重建。
 
@@ -29,7 +29,7 @@ import TerrainRtin from '../../components/TerrainRtin.astro';
 
 ## RTIN 的细分单位是共享斜边
 
-Evans、Kirkpatrick 和 Townsend 提出的 RTIN（Right-Triangulated Irregular Network）从参数域中的直角三角形开始。设斜边两端为 A、B，直角顶点为 C。取斜边中点 M，将 C 与 M 相连，原三角形便分为两个子三角形。递归执行同一操作，可以在规则采样格上得到密度不均匀的三角网。
+Evans、Kirkpatrick 和 Townsend 提出的 [RTIN](https://www.cs.ubc.ca/~will/papers/rtin.pdf)（Right-Triangulated Irregular Network）从参数域中的直角三角形开始。设斜边两端为 A、B，直角顶点为 C。取斜边中点 M，将 C 与 M 相连，原三角形便分为两个子三角形。递归执行同一操作，可以在规则采样格上得到密度不均匀的三角网。
 
 相邻两个三角形共用斜边 AB 时，单独细分一侧会产生 T 形连接。映射到真实地形后，采样点 M 通常偏离直线 AB。一侧沿 A–M–B 绘制，另一侧仍沿 A–B 绘制，两条边之间就会露出背景。将细分决策记录在共享中点上，两侧便能同时采用 M。
 
@@ -67,7 +67,7 @@ float score = residual * (onRim ? 1.6f : 1f) + 0.65f * extremum;
 
 直接对原始残差降序排列会遗漏细分依赖。一座窄峰可能正好落在深层子三角形的中点上，而它上方几层的采样点恰好都位于平地。即使峰顶排在第一位，缺少父级分裂时，递归遍历也到不了这个点。
 
-Mapbox 的 MARTINI 实现 将高度残差存入共享中点，并自底向上传播最大值。这里将同样的传播方式用于三维加权残差，按参数域中斜边长度的平方分层，让顶面、底面与悬崖在同一尺度上完成传播。每个父三角形都把自身中点的优先级提高到至少与两个子三角形的中点一样高。
+[Mapbox 的 MARTINI 实现](https://github.com/mapbox/martini/blob/main/index.js) 将高度残差存入共享中点，并自底向上传播最大值。这里将同样的传播方式用于三维加权残差，按参数域中斜边长度的平方分层，让顶面、底面与悬崖在同一尺度上完成传播。每个父三角形都把自身中点的优先级提高到至少与两个子三角形的中点一样高。
 
 ```text
 for level in finestToCoarsest:
@@ -82,7 +82,7 @@ for level in finestToCoarsest:
 
 假设一条依赖链从粗到细的原始得分为 2、5、80，传播后变为 80、80、80。此时，同分节点的排序决定了结果是否有效。排序首先按得分降序，再按斜边长度降序，最后用整数顶点编号确定稳定次序。这样父级必定先于依赖它的子级入选。
 
-Garland 与 Heckbert 的贪心地形简化方法 在当前近似网格上反复寻找误差较大的采样点，插入后更新局部三角网。本文的候选点和细分关系由 RTIN 预先确定，**贪心选择发生在完成依赖传播之后。** 给定顶点预算 K，只取排序表中的前 K 个点。输出索引时从根三角形开始遍历，中点排名小于 K 就递归细分，否则直接输出当前三角形。三个档位共用一次排序，粗档主体的顶点集合包含在细档中。
+[Garland 与 Heckbert 的贪心地形简化方法](https://www.cs.cmu.edu/~garland/scape/scape.pdf) 在当前近似网格上反复寻找误差较大的采样点，插入后更新局部三角网。本文的候选点和细分关系由 RTIN 预先确定，**贪心选择发生在完成依赖传播之后。** 给定顶点预算 K，只取排序表中的前 K 个点。输出索引时从根三角形开始遍历，中点排名小于 K 就递归细分，否则直接输出当前三角形。三个档位共用一次排序，粗档主体的顶点集合包含在细档中。
 
 这种方法优先保留高分特征及其依赖。一个深层山峰可能连带占用多个父级顶点，因此排序结果并不保证在固定面数下取得全局最小剪影误差。
 
@@ -138,4 +138,12 @@ Garland 与 Heckbert 的贪心地形简化方法 在当前近似网格上反复�
 
 近景四叉树控制采样密度随观察距离的变化，超远景 RTIN 则把有限的三角形集中到对形状贡献较大的位置。对这座大陆而言，最远档留给主体的只有 2580 个顶点。保留哪些山峰、哪些岸线转折，以及岩柱之间还能露出多少天空，共同决定了这组顶点在屏幕上的效果。
 
-[https://github.com/66six11/TA-Unity](https://github.com/66six11/TA-Unity)
+## 参考资料
+
+1. Thatcher Ulrich，[Chunked LOD](https://tulrich.com/geekstuff/chunklod.html)。地形分块、层次选择与几何渐变，附 SIGGRAPH 2002 课程资料。
+2. William Evans、David Kirkpatrick、Gregg Townsend，[Right-Triangulated Irregular Networks](https://www.cs.ubc.ca/~will/papers/rtin.pdf)。直角三角形的层次表示与局部自适应细分。
+3. Volodymyr Agafonkin，[MARTINI: Real-Time RTIN Terrain Mesh](https://observablehq.com/@mourner/martin-real-time-rtin-terrain-mesh)。通过交互网格展示误差阈值对地形细节的影响。
+4. Mapbox，[MARTINI 源码](https://github.com/mapbox/martini/blob/main/index.js)。共享中点的误差传播与按阈值提取三角网的实现。
+5. Michael Garland、Paul S. Heckbert，[Fast Polygonal Approximation of Terrains and Height Fields](https://www.cs.cmu.edu/~garland/scape/scape.pdf)。卡内基梅隆大学技术报告 CMU-CS-95-181，1995 年。介绍基于误差的贪心插点与局部更新。
+
+**实验数据来源**　图 1 和表 1 来自漂浮大陆的 Unity 渲染与网格统计，表 2 来自同一地形生成器的多视角剪影实验。岸缘与峰谷权重、岩柱简化偏差、面数预算和切换阈值均为该场景的实验参数。图 2 使用独立构造的双峰高度场演示细分过程。

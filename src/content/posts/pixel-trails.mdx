@@ -147,4 +147,4 @@ float3 albedo = lerp(sceneAlbedo, historyAlbedo, weight);
 
 回到方块右移一格的三帧示例，动画师对后缘做了三个决定，分别是保留哪一列、用什么颜色、在哪一帧擦除。这里的实时渲染用路径覆盖、离散色阶和按帧到期的历史记录来模拟这三个选择。手绘时还可以主动省略某些边缘，或为了强调动作而夸张残留的形状。当前实现只从真实运动经过的表面取样，保留了这种过渡的时序和用色规律。
 
-[https://github.com/66six11/TA-Unity/tree/main/Assets/PixelRender](https://github.com/66six11/TA-Unity/tree/main/Assets/PixelRender)
+[在 GitHub 查看像素渲染源码与演示场景 · 66six11/TA-Unity](https://github.com/66six11/TA-Unity/tree/main/Assets/PixelRender)
