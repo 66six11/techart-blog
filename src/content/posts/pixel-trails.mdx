@@ -19,7 +19,7 @@ import PixelTrailFilm from '../../components/PixelTrailFilm.astro';
 | 第 2 帧 | 过渡色 | 方块右移一格，旧轮廓短暂残留 |
 | 第 3 帧 | 背景色 | 方块保持新姿态，残留消失 |
 
-常见的[屏幕空间动态模糊](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect)沿运动方向采样并混合画面颜色。在低分辨率画面中，一道轮廓可能只有一个像素宽。沿轨迹连续混色容易把轮廓和背景一起抹开，也很难精确控制某一档过渡色在哪一帧出现、保持多久。这种处理不适合本例强调清晰色块和停顿节奏的像素动画。
+常见的屏幕空间动态模糊沿运动方向采样并混合画面颜色。在低分辨率画面中，一道轮廓可能只有一个像素宽。沿轨迹连续混色容易把轮廓和背景一起抹开，也很难精确控制某一档过渡色在哪一帧出现、保持多久。这种处理不适合本例强调清晰色块和停顿节奏的像素动画。
 
 因此，渲染器沿用帧动画的处理逻辑。物体经过的位置提供候选像素，预设色阶决定过渡色，动画换帧决定残留何时出现和消失。下方对照中，两侧方块的姿态始终同步，区别集中在上一帧轮廓让出的区域。
 
@@ -137,7 +137,7 @@ float3 albedo = lerp(sceneAlbedo, historyAlbedo, weight);
 | 4 倍信息网格，低分辨率历史 | 146 × 96 | 560640 B | 9 |
 | 4 倍信息网格，高分辨率历史 | 584 × 384 | 8970240 B | 0 |
 
-这组数据来自独立的斜面与遮挡验证，尺寸包含缓存边界。4 倍信息网格下，单代属性贴图占用相差 16 倍。当前场景、合成暂存和其他渲染资源另计，因此不能将这个比例直接用于估算总显存或帧时间。
+表中尺寸包含缓存边界。4 倍信息网格下，单代属性贴图占用相差 16 倍。当前场景、合成暂存和其他渲染资源另计，因此不能将这个比例直接用于估算总显存或帧时间。
 
 ## 相机运动与历史失效
 
@@ -147,8 +147,4 @@ float3 albedo = lerp(sceneAlbedo, historyAlbedo, weight);
 
 回到方块右移一格的三帧示例，动画师对后缘做了三个决定，分别是保留哪一列、用什么颜色、在哪一帧擦除。这里的实时渲染用路径覆盖、离散色阶和按帧到期的历史记录来模拟这三个选择。手绘时还可以主动省略某些边缘，或为了强调动作而夸张残留的形状。当前实现只从真实运动经过的表面取样，保留了这种过渡的时序和用色规律。
 
-## 参考资料与实验来源
-
-- Gilberto Rosado，[Motion Blur as a Post-Processing Effect](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect)，GPU Gems 3，第 27 章。用于对照基于屏幕速度的后处理采样方法。
-- 视频与运动统计来自 Unity 的 PixelRenderDemo 场景。录制使用原有相机、材质、光照和两个演示方块，在隔离副本中以固定时间步离屏渲染。后 12 秒为演示追加的运动曲线。全景与局部对比均采用最近邻放大。
-- 分代属性、离散色阶和本体保护取自本例的 PixelTrailHistory 与 PixelTrailResolve 实现。历史分辨率数据来自独立的 PixelTrailValidation 对照测试。
+[在 GitHub 查看像素渲染源码与演示场景 · 66six11/TA-Unity](https://github.com/66six11/TA-Unity/tree/main/Assets/PixelRender)
