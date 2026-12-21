@@ -1,0 +1,87 @@
+---
+// A small open height field. Coordinates in the parameter grid are packed into one integer.
+const n = 32, stride = n + 1, end = stride * stride - 1;
+const x = (i: number) => i % stride;
+const z = (i: number) => Math.floor(i / stride);
+function height(i: number) {
+  const u = x(i), v = z(i);
+  return 13 * Math.exp(-(((u-10)/3)**2 + ((v-12)/5)**2))
+    + 8 * Math.exp(-(((u-22)/6)**2 + ((v-19)/2.5)**2));
+}
+const points = new Map<number, {score: number; size: number}>();
+// Propagate by level after both roots have contributed to shared midpoint scores.
+const levels: [number,number,number][][] = [];
+function collect(a: number, b: number, c: number) {
+  const size = (x(a)-x(b))**2 + (z(a)-z(b))**2;
+  if (size <= 2) return;
+  (levels[Math.log2(size)] ??= []).push([a,b,c]);
+  collect(c,a,(a+b)/2);
+  collect(b,c,(a+b)/2);
+}
+collect(0,end,n);
+collect(end,0,end-n);
+for (const level of levels) {
+  for (const [a,b,c] of level ?? []) {
+    const m = (a+b)/2;
+    const local = Math.abs(height(m) - (height(a)+height(b))/2);
+    const score = Math.max(local, points.get(m)?.score ?? 0,
+      points.get((c+a)/2)?.score ?? 0, points.get((b+c)/2)?.score ?? 0);
+    points.set(m, {score, size: (x(a)-x(b))**2 + (z(a)-z(b))**2});
+  }
+}
+const order = [...points].sort(([i,a],[j,b]) => b.score-a.score || b.size-a.size || i-j);
+function frame(count: number) {
+  const selected = new Set(order.slice(0,count).map(([i]) => i));
+  const vertices = new Set<number>();
+  const faces: number[][] = [];
+  function emit(a: number,b: number,c: number) {
+    const m = (a+b)/2;
+    if (selected.has(m) && (x(a)-x(b))**2 + (z(a)-z(b))**2 > 2) {
+      emit(c,a,m);
+      emit(b,c,m);
+    } else {
+      faces.push([a,b,c]);
+      vertices.add(a); vertices.add(b); vertices.add(c);
+    }
+  }
+  emit(0,end,n);
+  emit(end,0,end-n);
+  if (vertices.size !== count+4) throw new Error('Missing RTIN dependency');
+  function path(flat: boolean) {
+    const project = (i: number) => flat ? [16+9*x(i),16+9*z(i)]
+      : [542+6.5*(x(i)-z(i)), Math.round(82+3.4*(x(i)+z(i))-9*height(i))];
+    return faces.map(f => 'M'+f.map(i=>project(i).join(',')).join('L')+'Z').join('');
+  }
+  return { flat: path(true), surface: path(false), label: vertices.size+' 个顶点 · '+faces.length+' 个三角形' };
+}
+const frames = [0, 5, 12, 24, 48, 96, 192, 384].map(frame);
+---
+<figure id="rtin-demo">
+  <svg viewBox="0 0 770 320" role="img" aria-label="同一组三角形的参数域俯视图和高度场斜视图">
+    {frames.map((f,i) => (
+      <g data-label={f.label} style={i === 4 ? '' : 'display:none'}>
+        <path d={f.flat} fill="#202f3c" stroke="#98d4de" />
+        <path d={f.surface} fill="none" stroke="#e6d49c" />
+      </g>
+    ))}
+  </svg>
+  <label>细分等级<input type="range" min="0" max={frames.length-1} value="4" /><output>{frames[4].label}</output></label>
+</figure>
+<script>
+  const demo = document.querySelector('#rtin-demo')!;
+  const slider = demo.querySelector('input')!;
+  const groups = demo.querySelectorAll('g');
+  function update() {
+    groups.forEach((g,i) => g.style.display = i === slider.valueAsNumber ? '' : 'none');
+    demo.querySelector('output')!.value = groups[slider.valueAsNumber].dataset.label!;
+  }
+  slider.addEventListener('input',update);
+  update();
+</script>
+<style>
+  figure { background: var(--surface); border: 1px solid var(--line); border-radius: .6rem; padding: .6rem; }
+  svg { display: block; width: 100%; stroke-width: 1.25; stroke-linejoin: round; }
+  label { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; font-size: .88rem; padding: .4rem; }
+  input { flex: 1; min-width: 6rem; accent-color: var(--accent); }
+  output { color: var(--accent); font-variant-numeric: tabular-nums; }
+</style>
