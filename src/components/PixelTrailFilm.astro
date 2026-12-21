@@ -1,0 +1,58 @@
+<figure id="trail-film">
+  <div class="labels"><span>仅保持姿态</span><span>保持姿态 + 次级像素</span></div>
+  <video width="1536" height="704" muted loop playsinline preload="auto" controls poster="/pixel-trails/poster.png" aria-label="同一时间轴下关闭和开启次级像素的对比">
+    <source src="/pixel-trails/comparison.mp4" type="video/mp4" />
+  </video>
+  <div class="timeline">
+    <button type="button" data-step="-1">上一帧</button>
+    <input type="range" min="0" max="255" step="1" value="0" aria-label="定位表现帧" />
+    <output>001 / 256</output>
+    <button type="button" data-step="1">下一帧</button>
+  </div>
+  <div class="jump">
+    <button type="button" data-frame="0">原场景</button>
+    <button type="button" data-frame="64">位移</button>
+    <button type="button" data-frame="128">缩放</button>
+    <button type="button" data-frame="192">复合运动</button>
+    <button type="button" data-frame="239">第 240 帧</button>
+  </div>
+  <a href="/pixel-trails/scene.mp4">查看开启次级像素的全景录像 ↗</a>
+</figure>
+<script>
+  const film = document.querySelector('#trail-film')!;
+  const video = film.querySelector('video')!;
+  const slider = film.querySelector('input')!;
+  const count = Number(slider.max) + 1;
+  const fps = 16;
+  film.querySelectorAll<HTMLButtonElement>('button[data-frame]').forEach(b => b.addEventListener('click', () => seek(Number(b.dataset.frame))));
+  function syncFrame() {
+    const frame = Math.min(count - 1, Math.floor(video.currentTime * fps));
+    slider.valueAsNumber = frame;
+    film.querySelector('output')!.value = String(frame + 1).padStart(3, '0') + ' / ' + count;
+  }
+  function seek(frame: number) {
+    video.pause();
+    video.currentTime = ((frame + count) % count + 0.5) / fps;
+    syncFrame();
+  }
+  film.querySelectorAll<HTMLButtonElement>('button[data-step]').forEach(b => b.addEventListener('click', () => {
+    seek(Math.floor(video.currentTime * fps) + Number(b.dataset.step));
+  }));
+  slider.addEventListener('input', () => seek(slider.valueAsNumber));
+  video.addEventListener('timeupdate', syncFrame);
+  video.addEventListener('pause', syncFrame);
+  video.addEventListener('seeked', syncFrame);
+</script>
+<style>
+  figure { padding: .7rem; background: var(--surface); border-radius: .5rem; border: 1px solid var(--line); }
+  .jump { display:flex; justify-content:center; gap:.4rem; flex-wrap:wrap; margin-block:.7rem; }
+  a { font-size:.86rem; }
+  .labels, .timeline { display: flex; align-items: center; justify-content: space-around; gap: .6rem; font-size: .87rem; }
+  .labels span { flex: 1; text-align: center; }
+  .labels span:last-child { color: var(--accent); }
+  video { display: block; width: 100%; height: auto; margin: .65rem 0; image-rendering: pixelated; }
+  button { padding: .3rem .6rem; border-radius: .3rem; color: var(--accent); border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+  input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  output { font-variant-numeric: tabular-nums; }
+  @media (max-width: 480px) { .timeline { flex-wrap: wrap; } input { flex-basis: 100%; order: -1; } }
+</style>
